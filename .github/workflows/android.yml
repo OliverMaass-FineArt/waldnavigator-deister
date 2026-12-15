@@ -52,6 +52,30 @@ jobs:
             echo "Unexpected internet permission"; exit 1
           fi
           sha256sum "$APK"
+      - name: APK security inspection
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-report
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          printf "Commit: %s\nUTC: %s\n" "$GITHUB_SHA" "$(date -u +%FT%TZ)" | tee security-report/build.txt
+          sha256sum "$APK" | tee security-report/apk-sha256.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK" | tee security-report/signature.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$APK" | tee security-report/permissions.txt
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam 2>&1 | tee security-report/freshclam.txt
+          clamscan --version | tee security-report/scanner-version.txt
+          clamscan --scan-archive=yes --log=security-report/clamav.txt "$APK"
+          echo "Security inspection completed successfully."
+      - name: Upload security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Security-Report
+          path: security-report/
+          if-no-files-found: ignore
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
